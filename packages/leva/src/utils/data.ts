@@ -1,27 +1,33 @@
-import { pick, normalizeInput, join, warn, LevaErrors } from '.'
+import { normalizeInput, join, warn, LevaErrors } from '.'
 import { Data, FolderSettings, MappedPaths, SpecialInputs } from '../types'
 
 /**
  * Takes a data object with { [path.key]: value } and returns { [key]: value }.
- * Also warns when two similar keys are being used by the user.
+ * Paths missing from `data` fall back to `initialData` (used before the
+ * store is initialized). Disabled inputs expose no value.
  *
  * @param data
  * @param paths
- * @param shouldWarn
+ * @param initialData
  */
-export function getValuesForPaths(data: Data, paths: string[]) {
-  return Object.entries(pick(data, paths)).reduce(
+export function getValuesForPaths(data: Data, paths: string[], initialData: Data = {}) {
+  return paths.reduce((acc, path) => {
+    // hasOwnProperty guards against keys like `constructor` or `toString`
+    // that would otherwise resolve to inherited properties.
+    const input = Object.prototype.hasOwnProperty.call(data, path)
+      ? data[path]
+      : Object.prototype.hasOwnProperty.call(initialData, path)
+      ? initialData[path]
+      : undefined
+    if (!input) return acc
     // Typescript complains that SpecialInput type doesn't have a value key.
     // But getValuesForPath is only called from paths that are inputs,
     // so they always have a value key.
-
     // @ts-expect-error
-    (acc, [, { value, disabled, key }]) => {
-      acc[key] = disabled ? undefined : value
-      return acc
-    },
-    {} as { [path: string]: any }
-  )
+    const { value, disabled, key } = input
+    acc[key] = disabled ? undefined : value
+    return acc
+  }, {} as { [path: string]: any })
 }
 
 /**

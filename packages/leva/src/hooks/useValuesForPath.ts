@@ -71,10 +71,10 @@ import type { Data, StoreType, State } from '../types'
  */
 export function useValuesForPath(store: StoreType, paths: string[], initialData: Data) {
   const valuesForPath = store.useStore(
-    useShallow((s: State) => {
-      const data = { ...initialData, ...s.data }
-      return getValuesForPaths(data, paths)
-    })
+    // Reading the requested paths directly from the store (falling back to
+    // initialData) instead of spreading the whole store keeps each update
+    // proportional to the hook's own paths, not to the panel size.
+    useShallow((s: State) => getValuesForPaths(s.data, paths, initialData))
   )
 
   return valuesForPath

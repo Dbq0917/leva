@@ -35,7 +35,21 @@ export const Store = function (this: StoreType) {
    */
   this.getVisiblePaths = () => {
     const data = this.getData()
-    const paths = Object.keys(data)
+    // Sorting the data paths once allows checking whether a folder path
+    // prefixes any data path in O(log n) instead of scanning all paths
+    // for every folder, which would make the whole refresh quadratic.
+    const sortedPaths = Object.keys(data).sort()
+    const hasPathWithPrefix = (prefix: string) => {
+      let lo = 0
+      let hi = sortedPaths.length
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1
+        if (sortedPaths[mid] < prefix) lo = mid + 1
+        else hi = mid
+      }
+      return lo < sortedPaths.length && sortedPaths[lo].startsWith(prefix)
+    }
+
     // identifies hiddenFolders
     const hiddenFolders: string[] = []
     Object.entries(folders).forEach(([path, settings]) => {
@@ -46,13 +60,36 @@ export const Store = function (this: StoreType) {
         // (this can happen on first mount and could probably be solved if folder settings
         // were set together with the store data. In fact, the store data is set in useEffect
         // while folders settings are set in useMemo).
-        paths.some((p) => p.indexOf(path) === 0) &&
+        hasPathWithPrefix(path) &&
         // the folder settings is supposed to be hidden
         !settings.render(this.get)
       )
         // then folder is hidden
-        hiddenFolders.push(path + '.')
+        hiddenFolders.push(path)
     })
+
+    // A path is hidden when it contains `folderPath + '.'` as a substring.
+    // Checking candidate slices against a set keeps this linear instead of
+    // scanning every hidden folder for every path.
+    let hiddenFolderSet: Set<string> | null = null
+    let maxHiddenFolderLength = 0
+    if (hiddenFolders.length > 0) {
+      hiddenFolderSet = new Set(hiddenFolders)
+      maxHiddenFolderLength = hiddenFolders.reduce((max, path) => Math.max(max, path.length), 0)
+    }
+
+    const isInHiddenFolder = (path: string) => {
+      for (let end = 0; end < path.length; end++) {
+        // a hidden folder match always ends right before a '.'
+        if (path.charCodeAt(end) === 46) {
+          const start = Math.max(0, end - maxHiddenFolderLength)
+          for (let i = end - 1; i >= start; i--) {
+            if (hiddenFolderSet!.has(path.slice(i, end))) return true
+          }
+        }
+      }
+      return false
+    }
 
     const visiblePaths: string[] = []
     orderedPaths.forEach((path) => {
@@ -61,7 +98,7 @@ export const Store = function (this: StoreType) {
         // if input is mounted
         data[path].__refCount > 0 &&
         // if it's not included in a hidden folder
-        hiddenFolders.every((p) => path.indexOf(p) === -1) &&
+        (hiddenFolderSet === null || !isInHiddenFolder(path)) &&
         // if its render functions doesn't exists or returns true
         (!data[path].render || data[path].render!(this.get))
       ) {
