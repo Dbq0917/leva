@@ -1,6 +1,60 @@
 export const clamp = (x: number, min: number, max: number) => (x > max ? max : x < min ? min : x)
 export const pad = (x: number, pad: number) => String(x).padStart(pad, '0')
 export const ceil = (v: number) => Math.sign(v) * Math.ceil(Math.abs(v))
+
+export const MAX_STEP_PRECISION_CACHE_SIZE = 500
+
+export const stepPrecisionCache = new Map<number, number>()
+
+export function getDecimalPrecision(value: number): number {
+  if (!Number.isFinite(value)) return 0
+
+  const text = String(Math.abs(value))
+  const exponentIndex = text.indexOf('e')
+
+  if (exponentIndex === -1) {
+    const decimalIndex = text.indexOf('.')
+    return decimalIndex === -1 ? 0 : text.length - decimalIndex - 1
+  }
+
+  const exponent = Number(text.slice(exponentIndex + 1))
+  const mantissa = text.slice(0, exponentIndex)
+  const decimalIndex = mantissa.indexOf('.')
+  const fractionDigits = decimalIndex === -1 ? 0 : mantissa.length - decimalIndex - 1
+
+  return Math.max(0, fractionDigits - exponent)
+}
+
+export function getStepPrecision(step: number): number {
+  const cachedPrecision = stepPrecisionCache.get(step)
+
+  if (cachedPrecision !== undefined) {
+    stepPrecisionCache.delete(step)
+    stepPrecisionCache.set(step, cachedPrecision)
+    return cachedPrecision
+  }
+
+  const precision = getDecimalPrecision(step)
+
+  if (stepPrecisionCache.size >= MAX_STEP_PRECISION_CACHE_SIZE) {
+    const oldestStep = stepPrecisionCache.keys().next().value
+    if (oldestStep !== undefined) stepPrecisionCache.delete(oldestStep)
+  }
+
+  stepPrecisionCache.set(step, precision)
+  return precision
+}
+
+export function snapToStep(value: number, step: number, initialValue = 0): number {
+  if (!Number.isFinite(value) || !Number.isFinite(step) || step <= 0) return value
+
+  const steps = Math.round((value - initialValue) / step)
+  const snappedValue = initialValue + steps * step
+  const precision = Math.min(100, Math.max(getStepPrecision(step), getDecimalPrecision(initialValue)))
+  const canonicalValue = Number(snappedValue.toFixed(precision))
+
+  return Object.is(canonicalValue, -0) ? 0 : canonicalValue
+}
 export const parseNumber = (v: number | string) => {
   if (v === '' || typeof v === 'number') return v
   try {

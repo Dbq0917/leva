@@ -1,4 +1,4 @@
-import { getStep, clamp } from '../../utils'
+import { getStep, clamp, getStepPrecision, snapToStep } from '../../utils'
 import type { InternalNumberSettings, NumberInput } from './number-types'
 
 export const schema = (v: any) => {
@@ -26,10 +26,16 @@ export const format = (v: any, { pad = 0, suffix }: InternalNumberSettings) => {
 }
 
 export const normalize = ({ value, ...settings }: NumberInput) => {
-  const { min = -Infinity, max = Infinity, ..._settings } = settings
+  const {
+    min = -Infinity,
+    max = Infinity,
+    step: inputStep,
+    suffix: configuredSuffix,
+    ..._settings
+  } = settings as NumberInput & { suffix?: string }
 
   let _value = parseFloat(value as string)
-  const suffix = typeof value === 'string' ? value.substring(('' + _value).length) : undefined
+  const parsedSuffix = typeof value === 'string' ? value.substring(('' + _value).length) : undefined
   _value = clamp(_value, min, max)
 
   // ideally:
@@ -37,7 +43,7 @@ export const normalize = ({ value, ...settings }: NumberInput) => {
   // { value: 10, step: 0.2 } -> 10.0
   // { value: 10, step: 0.25 } -> 10.00
 
-  let step = settings.step
+  let step = inputStep
   if (!step) {
     if (Number.isFinite(min))
       if (Number.isFinite(max)) step = +(Math.abs(max! - min!) / 100).toPrecision(1)
@@ -47,19 +53,28 @@ export const normalize = ({ value, ...settings }: NumberInput) => {
   // padStep should be based on step first
   const padStep = step ? getStep(step) * 10 : getStep(_value)
   step = step || padStep / 10
-  const pad = Math.round(clamp(Math.log10(1 / padStep), 0, 2))
+  const derivedPad = Math.round(clamp(Math.log10(1 / padStep), 0, 2))
+  const hasExplicitStep = typeof inputStep === 'number' && Number.isFinite(inputStep) && inputStep > 0
+  const pad = hasExplicitStep ? Math.min(100, getStepPrecision(inputStep)) : derivedPad
+  const suffix = parsedSuffix || configuredSuffix
 
   return {
-    value: suffix ? _value + suffix : _value,
-    settings: { initialValue: _value, step, pad, min, max, suffix, ..._settings },
+    value: parsedSuffix ? _value + parsedSuffix : _value,
+    settings: {
+      ..._settings,
+      initialValue: _value,
+      step,
+      pad,
+      min,
+      max,
+      suffix,
+    },
   }
 }
 
-// TODO fix this function, probably not needed
 export const sanitizeStep = (
   v: number,
   { step, initialValue }: Pick<InternalNumberSettings, 'step' | 'initialValue'>
 ) => {
-  const steps = Math.round((v - initialValue) / step)
-  return initialValue + steps * step!
+  return snapToStep(v, step, initialValue)
 }
